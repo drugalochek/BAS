@@ -1,35 +1,45 @@
 # BAS — Drone Sandbox
 
-A Godot 4 starter project for viewing and testing the animated drone model, with an orbit camera and runtime animation controls.
+Godot 4 quadcopter sandbox with a rigid-body flight controller, altitude hold, an FPV camera mounted to the drone, and an external follow camera.
 
-## Setup
+## Add the original drone model
 
-1. Install **Godot 4.3 or newer**.
-2. Extract the supplied drone archive.
-3. Copy `source/drone_gltf.glb` into this project as:
-   `assets/drone_gltf.glb`
-4. Open `project.godot` in Godot and run the project.
+Place the supplied animated GLB at:
 
-The model archive is not included in this repository yet; it is a separate ~30 MB binary asset. Until you add it, the project automatically displays a procedural preview quadcopter, ground plane, lighting, and sky. Keep the GLB at the exact path above, or change `model_path` on the root BAS node in the Inspector.
+`assets/drone_gltf.glb`
+
+The project keeps a procedural preview drone as a fallback. The imported GLB is instanced under the physics body so it follows flight movement and collisions. The script searches its hierarchy for an `AnimationPlayer` and rotor/propeller nodes. If your model uses a different forward axis, scale, or rotor naming, adjust the model root in the Inspector or tell me its hierarchy so I can map it precisely.
 
 ## Controls
 
-- **Right mouse button + drag** — orbit camera
-- **Mouse wheel** — zoom
-- **W / A / S / D** — move drone horizontally
-- **Q / E** — move drone down / up
-- **1** — hover animation
-- **2** — exploded view animation
-- **3** — step-by-step animation
-- **R** — reset camera
+- **W / S** — pitch forward / backward
+- **A / D** — roll left / right
+- **E / Q** — increase / decrease altitude target
+- **Left / Right arrows** — yaw
+- **F** — switch FPV camera / external camera
+- **FPV mode:** mouse movement controls aircraft yaw/pitch; cursor is captured
+- **External mode:** right mouse drag orbits; mouse wheel zooms
+- **R** — reset aircraft
+- **1 / 2 / 3** — play hover / exploded-view / step-by-step animation when present
 
-The script searches the imported GLB hierarchy for an `AnimationPlayer` and checks animation names before playing them. If a clip name differs in the imported model, the available names are printed to the Godot Output panel.
+## Flight model
+
+The drone is a `RigidBody3D` with mass, gravity, linear/angular damping, a collision shape, altitude-hold feedback, and torque-based attitude control. Flight inputs apply forces and torques rather than moving the model by changing its position. The ground is a static collision body.
+
+This is a playable prototype controller, not a calibrated real-world multirotor simulator. Motor mixing, battery discharge, per-motor thrust curves, aerodynamic drag, and prop wash are not yet modeled.
+
+## Run
+
+1. Install Godot 4.3 or newer.
+2. Open `project.godot`.
+3. Press F6/F5 or Run Project.
 
 ## Project structure
 
 ```
 BAS/
-├── assets/                 # Add drone_gltf.glb here
+├── assets/
+│   └── drone_gltf.glb       # add the original model here
 ├── scenes/
 │   └── main.tscn
 ├── scripts/
