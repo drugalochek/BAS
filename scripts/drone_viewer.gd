@@ -1,9 +1,9 @@
 extends Node3D
 ## BAS — physics-based quadcopter sandbox.
-## Model: place the user's GLB at res://assets/drone_gltf.glb.
+## Model: original animated model is stored at res://animated_drone.glb.
 ## Forward direction is -Z. F toggles FPV/external camera.
 
-@export_file("*.glb") var model_path := "res://assets/drone_gltf.glb"
+@export_file("*.glb") var model_path := "res://animated_drone.glb"
 @export var drone_mass := 1.4
 @export var max_tilt_degrees := 28.0
 @export var max_yaw_rate := 2.0
@@ -107,9 +107,12 @@ func _load_model() -> void:
 				_center_model_visuals()
 				if animation_player:
 					_play_animation(["hover", "Hover", "Armature|hover"])
+					if not animation_player.is_playing():
+						var clips := animation_player.get_animation_list()
+						if not clips.is_empty():
+							animation_player.play(clips[0])
 				return
-	push_warning("GLB not found at %s. Showing preview only; add your model to assets/." % model_path)
-	_create_preview_model()
+	push_error("Original drone model not found: %s. No placeholder model will be spawned." % model_path)
 
 func _find_model_features(node: Node) -> void:
 	if node is AnimationPlayer:
@@ -146,6 +149,9 @@ func _create_preview_model() -> void:
 		rotor_nodes.append(rotor)
 	_box(model, "Landing_skid_L", Vector3(0.07,0.28,0.75), Vector3(-0.28,-0.22,0), dark)
 	_box(model, "Landing_skid_R", Vector3(0.07,0.28,0.75), Vector3(0.28,-0.22,0), dark)
+
+func _deadzone(value: float, zone: float = 0.16) -> float:
+	return 0.0 if absf(value) < zone else signf(value) * (absf(value) - zone) / (1.0 - zone)
 
 func _mat(color: Color, metallic: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -214,9 +220,23 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
 
+	# Gamepad input is used only inside this arcade sandbox.
 	var forward := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
 	var strafe := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
 	var lift := float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
+	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
+	var pads := Input.get_connected_joypads()
+	if not pads.is_empty():
+		var pad_id: int = pads[0]
+		var stick_x := _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X))
+		var stick_y := _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_Y))
+		var yaw_axis := _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X))
+		var trigger_left := (Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) + 1.0) * 0.5
+		var trigger_right := (Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) + 1.0) * 0.5
+		strafe = clampf(strafe + stick_x, -1.0, 1.0)
+		forward = clampf(forward - stick_y, -1.0, 1.0)
+		lift = clampf(lift + trigger_right - trigger_left, -1.0, 1.0)
+		yaw_input = clampf(yaw_input + yaw_axis, -1.0, 1.0)
 	target_altitude = maxf(0.35, target_altitude + lift * altitude_speed * delta)
 
 	# Closed-loop altitude hold: gravity compensation + proportional/derivative correction.
@@ -239,7 +259,6 @@ func _physics_process(delta: float) -> void:
 	var desired_roll_rate := roll_input * max_tilt * 2.2
 	var pitch_torque := (desired_pitch_rate - drone.angular_velocity.dot(right_axis)) * 4.0 + local_up.z * 7.0
 	var roll_torque := (desired_roll_rate - drone.angular_velocity.dot(forward_axis)) * 4.0 - local_up.x * 7.0
-	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 	var yaw_torque := (yaw_input * max_yaw_rate - drone.angular_velocity.dot(up_axis)) * 3.0
 	drone.apply_torque(right_axis * pitch_torque)
 	drone.apply_torque(forward_axis * roll_torque)
