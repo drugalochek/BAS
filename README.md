@@ -1,37 +1,37 @@
 # BAS — Drone Sandbox
 
-Godot 4 arcade drone sandbox with a rigid-body flight prototype, automatic model sizing, FPV as the default view, and an optional external follow camera.
-
-## Original model
-
-The original model is included at:
-
-`animated_drone.glb`
-
-At startup, the project calculates the visible mesh bounds, uniformly scales the model to a sensible in-game size, and centers it on the physics body. It keeps the imported model hierarchy and animation tracks intact. The GLTF forward direction is treated as **-Z**, with **+X** as the right side.
+Godot 4 arcade drone sandbox. FPV camera is active at startup; the imported model is normalized to a practical in-game size and its nose is reversed so the visual forward direction is +Z.
 
 ## Controls
 
-- **W / S** — forward / backward
-- **A / D** — left / right
-- **E / Q** — altitude target up / down
+**Keyboard**
+- **W / S** — pitch forward / backward
+- **A / D** — roll left / right
+- **Up / Down arrows** — raise / lower altitude target; hold Down to settle onto the ground
 - **Left / Right arrows** — yaw
-- **Gamepad:** left stick — movement; right stick horizontal — yaw; triggers — altitude target
-- **Mouse in FPV** — look around from the drone camera
-- **V** — switch FPV / external follow camera
-- **External camera:** hold right mouse button and drag to orbit; mouse wheel to zoom
+- **V** — switch to external follow camera
 - **R** — reset
+
+**Gamepad**
+- **Left stick vertical** — altitude up / down
+- **Left stick horizontal** — yaw left / right
+- **Right stick vertical** — pitch forward / backward
+- **Right stick horizontal** — roll left / right
+
+FPV mouse movement looks around from the onboard camera. The landing state cuts the arcade lift once the drone is near the ground and settled, allowing it to rest on the ground collider.
 
 ## Automatic animations
 
-The project automatically starts an ambient/hover/idle animation when one is available. If the model contains a flight/movement animation, it switches to that while moving and returns to hover/idle when stationary. Demonstration clips such as exploded-view and step-by-step are not played at random or bound to number keys.
+An available idle/hover clip is selected at startup. A flight/movement clip is used while moving and hover/idle resumes when stationary. Demonstration clips (exploded view, step-by-step) are not triggered by keys.
 
-## Flight model
+## Model
 
-The drone is a `RigidBody3D` with gravity, damping, collision, altitude-hold feedback, and torque-based attitude control. This is a playable arcade prototype, not a calibrated real-world multirotor simulator.
+Original model: `animated_drone.glb`. The script calculates mesh bounds, uniformly scales and centers the model, then rotates the visual model 180 degrees around Y to reverse front/back. The FPV lens is mounted near the new nose.
 
 ## Run
 
 1. Install Godot 4.3 or newer.
 2. Open `project.godot`.
 3. Press F6/F5 or Run Project.
+
+This is an arcade game prototype, not a real-world aircraft controller.
