@@ -1,30 +1,32 @@
 # BAS — Drone Sandbox
 
-Godot 4 arcade drone sandbox. Starts in the onboard FPV camera mounted at the corrected nose of the original drone model. The visual model is placed under a separate 180-degree correction pivot, so its front/back correction does not rotate or corrupt the physics body or camera rig. Flight-forward is +Z.
+Godot 4 arcade drone sandbox using the original `animated_drone.glb` model.
 
 ## Keyboard
 
-- **W / S** — pitch forward / backward
-- **A / D** — roll left / right
-- **Up / Down arrows** — climb / descend; hold Down to land on the ground
-- **Left / Right arrows** — yaw left / right
-- **Space** — toggle motors off/on; when switched off, the drone descends under gravity and settles on the ground
-- **V** — switch to external follow camera
-- **R** — reset and restart motors
+- **A / D** — bank left / right (roll).
+- **W / S** — rise / descend (altitude).
+- **Up / Down arrows** — pitch forward / backward.
+- **Left / Right arrows** — yaw left / right.
+- **Space** — toggle motors. With motors off, the drone falls and settles onto its four landing feet.
+- **V** — switch between onboard FPV and external follow camera.
+- **R** — reset.
 
 ## Gamepad
 
-- **Left stick vertical** — climb / descend
-- **Left stick horizontal** — yaw left / right
-- **Right stick vertical** — pitch forward / backward
-- **Right stick horizontal** — roll left / right
+- **Left stick vertical** — altitude.
+- **Left stick horizontal** — yaw.
+- **Right stick vertical** — pitch.
+- **Right stick horizontal** — roll.
 
 ## Camera
 
-Onboard FPV is active by default. Mouse movement looks around from the camera mounted at the model's corrected nose. V switches to the external follow camera; in that mode, hold right mouse button and drag to orbit, and use the wheel to zoom.
+The GLB does not contain a Camera3D object. It contains the actual camera assembly and a rig bone named `camera_jnt`. The FPV Camera3D is attached to that bone with `BoneAttachment3D`, so it follows the model's camera mount rather than an arbitrary point on the chassis. The model is no longer flipped 180 degrees; the camera mount is on the model's +Z end, which is the forward end used by the sandbox.
 
-## Model and physics
+In FPV mode, mouse movement looks around. Press **V** for the external view; hold the right mouse button and drag to orbit, and use the mouse wheel to zoom.
 
-Original model: `animated_drone.glb`. The script calculates mesh bounds, scales and centers the model, then applies the front/back correction on a separate visual pivot. The physics body uses a rigid-body collider, gravity, damped attitude response, altitude hold, and a ground-rest state. Lower the altitude target to the ground or switch motors off with Space to stop the drone.
+## Landing gear and physics
 
-This is an arcade game prototype, not a real-world aircraft controller.
+The visible model already has four landing legs. The sandbox adds four matching foot collision shapes, so the rigid body can rest on the feet instead of balancing on the center chassis collider. The central collider is kept above the foot contact points. Switching motors off lets the arcade physics bring the model down onto its landing gear.
+
+The physics and controls are for a fictional arcade game prototype, not a real-world aircraft controller.
