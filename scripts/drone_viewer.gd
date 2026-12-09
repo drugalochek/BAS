@@ -346,12 +346,12 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
 
-	# Keyboard: A/D = bank (roll), W/S = altitude, Up/Down = pitch, Left/Right = yaw.
+	# Keyboard: A = left bank, D = right bank; W/S = altitude; Left/Right = yaw left/right.
 	var pitch_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
-	var roll_input := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+	var roll_input := float(Input.is_key_pressed(KEY_A)) - float(Input.is_key_pressed(KEY_D))
 	var altitude_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
 	# With +Z as forward, right is -X and a right turn is negative Y rotation.
-	var yaw_input := float(Input.is_key_pressed(KEY_LEFT)) - float(Input.is_key_pressed(KEY_RIGHT))
+	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 
 	# Gamepad: left stick Y = height, X = yaw; right stick Y = pitch, X = roll.
 	var pads := Input.get_connected_joypads()
@@ -452,8 +452,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
 		if fpv_mode:
-			fpv_yaw = wrapf(fpv_yaw + motion.relative.x * 0.002, -PI, PI)
-			fpv_pitch = clampf(fpv_pitch - motion.relative.y * 0.002, deg_to_rad(-65), deg_to_rad(65))
+			fpv_yaw = wrapf(fpv_yaw - motion.relative.x * 0.002, -PI, PI)
+			fpv_pitch = clampf(fpv_pitch + motion.relative.y * 0.002, deg_to_rad(-65), deg_to_rad(65))
 			_update_fpv_camera_orientation()
 		elif dragging:
 			var mouse_delta: Vector2 = motion.position - last_mouse
@@ -497,4 +497,4 @@ func _reset_drone() -> void:
 	_update_orbit_camera()
 
 func _print_controls() -> void:
-	print("BAS: A/D bank | W/S altitude | arrows pitch/yaw | FPV on model camera_jnt | SPACE motors | V external | R reset")
+	print("BAS: A left bank / D right bank | W/S altitude | arrows pitch/yaw | inverted FPV mouse look | SPACE motors | V external | R reset")
