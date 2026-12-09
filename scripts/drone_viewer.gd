@@ -1,270 +1,331 @@
 extends Node3D
-## BAS drone viewer. Loads the supplied GLB when present; otherwise creates
-## a visible procedural quadcopter so the project never opens to an empty scene.
+## BAS — physics-based quadcopter sandbox.
+## Model: place the user's GLB at res://assets/drone_gltf.glb.
+## Forward direction is -Z. F toggles FPV/external camera.
 
-@export_file("*.glb") var model_path: String = "res://assets/drone_gltf.glb"
-@export var orbit_distance: float = 7.0
-@export var min_distance: float = 2.0
-@export var max_distance: float = 18.0
-@export var orbit_sensitivity: float = 0.008
-@export var zoom_step: float = 0.8
-@export var move_speed: float = 3.0
-@export var pitch_min: float = -1.15
-@export var pitch_max: float = 0.15
+@export_file("*.glb") var model_path := "res://assets/drone_gltf.glb"
+@export var drone_mass := 1.4
+@export var max_tilt_degrees := 28.0
+@export var max_yaw_rate := 2.0
+@export var altitude_speed := 2.2
+@export var orbit_distance := 7.0
+@export var orbit_sensitivity := 0.008
 
-var _model: Node3D
-var _camera_pivot: Node3D
-var _camera: Camera3D
-var _animation_player: AnimationPlayer
-var _orbit_yaw: float = 0.0
-var _orbit_pitch: float = -0.35
-var _dragging: bool = false
-var _last_mouse: Vector2 = Vector2.ZERO
-var _camera_target: Vector3 = Vector3(0.0, 1.0, 0.0)
+var drone: RigidBody3D
+var model: Node3D
+var fpv_camera: Camera3D
+var orbit_pivot: Node3D
+var orbit_camera: Camera3D
+var target_altitude := 2.0
+var fpv_mode := false
+var dragging := false
+var last_mouse := Vector2.ZERO
+var orbit_yaw := 0.0
+var orbit_pitch := -0.25
+var rotor_nodes: Array[Node3D] = []
+var animation_player: AnimationPlayer
 
 func _ready() -> void:
-	_setup_environment()
+	_setup_world()
 	_setup_ground()
+	_setup_drone()
+	_setup_cameras()
 	_load_model()
-	_setup_camera()
 	_print_controls()
 
-func _setup_environment() -> void:
+func _setup_world() -> void:
 	var world := WorldEnvironment.new()
-	var environment := Environment.new()
+	var env := Environment.new()
 	var sky := Sky.new()
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.035, 0.07, 0.13)
-	sky_material.sky_horizon_color = Color(0.24, 0.34, 0.48)
-	sky_material.ground_bottom_color = Color(0.035, 0.045, 0.06)
-	sky_material.ground_horizon_color = Color(0.18, 0.22, 0.29)
-	sky.sky_material = sky_material
-	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.55, 0.65, 0.82)
-	environment.ambient_light_energy = 0.8
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	world.environment = environment
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.025, 0.055, 0.105)
+	sky_mat.sky_horizon_color = Color(0.28, 0.39, 0.52)
+	sky_mat.ground_bottom_color = Color(0.035, 0.045, 0.055)
+	sky_mat.ground_horizon_color = Color(0.18, 0.22, 0.27)
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.7, 0.82)
+	env.ambient_light_energy = 0.8
+	world.environment = env
 	add_child(world)
 
-	var key_light := DirectionalLight3D.new()
-	key_light.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
-	key_light.light_color = Color(0.78, 0.86, 1.0)
-	key_light.light_energy = 1.6
-	key_light.shadow_enabled = true
-	add_child(key_light)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48, -32, 0)
+	sun.light_energy = 1.5
+	sun.shadow_enabled = true
+	add_child(sun)
 
 func _setup_ground() -> void:
-	var floor := MeshInstance3D.new()
-	floor.name = "Ground"
+	var ground := StaticBody3D.new()
+	ground.name = "Ground"
+	var mesh_instance := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(60.0, 60.0)
-	floor.mesh = plane
-	floor.position.y = -0.12
-	var ground_material := StandardMaterial3D.new()
-	ground_material.albedo_color = Color(0.075, 0.095, 0.12)
-	ground_material.roughness = 0.92
-	floor.material_override = ground_material
-	add_child(floor)
+	plane.size = Vector2(300, 300)
+	mesh_instance.mesh = plane
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.075, 0.095, 0.115)
+	mat.roughness = 0.95
+	mesh_instance.material_override = mat
+	ground.add_child(mesh_instance)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(300, 0.2, 300)
+	collision.shape = shape
+	collision.position.y = -0.1
+	ground.add_child(collision)
+	add_child(ground)
+
+func _setup_drone() -> void:
+	drone = RigidBody3D.new()
+	drone.name = "DronePhysicsBody"
+	drone.mass = drone_mass
+	drone.gravity_scale = 1.0
+	drone.linear_damp = 0.35
+	drone.angular_damp = 1.8
+	drone.continuous_cd = true
+	drone.can_sleep = false
+	drone.position = Vector3(0, 2, 0)
+	add_child(drone)
+
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.8, 0.22, 0.8)
+	collider.shape = box
+	drone.add_child(collider)
 
 func _load_model() -> void:
 	if ResourceLoader.exists(model_path):
 		var packed := load(model_path) as PackedScene
-		if packed != null:
-			_model = packed.instantiate() as Node3D
-			if _model != null:
-				_model.name = "ImportedDrone"
-				add_child(_model)
-				_find_animation_player(_model)
-				if _animation_player != null:
-					print("Drone animations: ", _animation_player.get_animation_list())
-					_play_first_available(["hover", "Hover", "Armature|hover"])
+		if packed:
+			model = packed.instantiate() as Node3D
+			if model:
+				model.name = "UserDroneModel"
+				drone.add_child(model)
+				_find_model_features(model)
+				_center_model_visuals()
+				if animation_player:
+					_play_animation(["hover", "Hover", "Armature|hover"])
 				return
-		push_warning("Could not instantiate GLB. Using the built-in preview drone.")
-	else:
-		print("No GLB found at ", model_path, " — showing built-in preview drone.")
-	_create_preview_drone()
+	push_warning("GLB not found at %s. Showing preview only; add your model to assets/." % model_path)
+	_create_preview_model()
 
-func _create_preview_drone() -> void:
-	_model = Node3D.new()
-	_model.name = "PreviewDrone"
-	add_child(_model)
-
-	var body_material := _material(Color(0.12, 0.19, 0.27), 0.32, 0.72)
-	var accent_material := _material(Color(0.08, 0.55, 0.95), 0.28, 0.8)
-	var rotor_material := _material(Color(0.035, 0.045, 0.06), 0.42, 0.45)
-	var lens_material := _material(Color(0.015, 0.025, 0.04), 0.12, 0.9)
-
-	_add_box(_model, "Central fuselage", Vector3(0.95, 0.28, 0.72), Vector3(0.0, 1.0, 0.0), body_material)
-	_add_box(_model, "Top accent", Vector3(0.52, 0.055, 0.42), Vector3(0.0, 1.17, 0.0), accent_material)
-	_add_box(_model, "Front camera housing", Vector3(0.3, 0.22, 0.18), Vector3(0.0, 0.91, -0.42), body_material)
-	_add_sphere(_model, "Camera lens", 0.085, Vector3(0.0, 0.92, -0.525), lens_material)
-
-	var arm_positions: Array[Vector3] = [
-		Vector3(-1.0, 1.0, -0.9),
-		Vector3(1.0, 1.0, -0.9),
-		Vector3(-1.0, 1.0, 0.9),
-		Vector3(1.0, 1.0, 0.9)
-	]
-	for i in range(arm_positions.size()):
-		var p: Vector3 = arm_positions[i]
-		var arm := _add_box(_model, "Motor arm %d" % (i + 1), Vector3(1.35, 0.095, 0.12), Vector3(p.x * 0.48, 1.0, p.z * 0.48), body_material)
-		arm.rotation.y = atan2(p.z, p.x)
-		_add_cylinder(_model, "Motor %d" % (i + 1), 0.16, 0.2, Vector3(p.x, 1.0, p.z), accent_material)
-		_add_cylinder(_model, "Rotor %d" % (i + 1), 0.47, 0.035, Vector3(p.x, 1.14, p.z), rotor_material)
-
-	_add_box(_model, "Landing skid left", Vector3(0.08, 0.36, 0.9), Vector3(-0.34, 0.69, 0.0), rotor_material)
-	_add_box(_model, "Landing skid right", Vector3(0.08, 0.36, 0.9), Vector3(0.34, 0.69, 0.0), rotor_material)
-
-func _material(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.metallic = metallic
-	material.roughness = roughness
-	return material
-
-func _add_box(parent: Node3D, node_name: String, dimensions: Vector3, at: Vector3, material: Material) -> MeshInstance3D:
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = node_name
-	var box := BoxMesh.new()
-	box.size = dimensions
-	mesh_instance.mesh = box
-	mesh_instance.position = at
-	mesh_instance.material_override = material
-	parent.add_child(mesh_instance)
-	return mesh_instance
-
-func _add_cylinder(parent: Node3D, node_name: String, radius: float, height: float, at: Vector3, material: Material) -> MeshInstance3D:
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = node_name
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = radius
-	cylinder.bottom_radius = radius
-	cylinder.height = height
-	mesh_instance.mesh = cylinder
-	mesh_instance.position = at
-	mesh_instance.material_override = material
-	parent.add_child(mesh_instance)
-	return mesh_instance
-
-func _add_sphere(parent: Node3D, node_name: String, radius: float, at: Vector3, material: Material) -> MeshInstance3D:
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = node_name
-	var sphere := SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius * 2.0
-	mesh_instance.mesh = sphere
-	mesh_instance.position = at
-	mesh_instance.material_override = material
-	parent.add_child(mesh_instance)
-	return mesh_instance
-
-func _find_animation_player(node: Node) -> void:
+func _find_model_features(node: Node) -> void:
 	if node is AnimationPlayer:
-		_animation_player = node as AnimationPlayer
-		return
+		animation_player = node
+	if node is Node3D:
+		var n := node.name.to_lower()
+		if "rotor" in n or "propeller" in n or "prop_" in n:
+			rotor_nodes.append(node as Node3D)
 	for child in node.get_children():
-		_find_animation_player(child)
-		if _animation_player != null:
-			return
+		_find_model_features(child)
 
-func _setup_camera() -> void:
-	_camera_pivot = Node3D.new()
-	_camera_pivot.name = "CameraOrbit"
-	add_child(_camera_pivot)
+func _center_model_visuals() -> void:
+	# Keep imported hierarchy and animations intact; only normalize its root transform.
+	model.position = Vector3.ZERO
 
-	_camera = Camera3D.new()
-	_camera.name = "DroneCamera"
-	_camera.position = Vector3(0.0, 0.0, orbit_distance)
-	_camera.current = true
-	_camera.fov = 55.0
-	_camera.near = 0.05
-	_camera.far = 250.0
-	_camera_pivot.add_child(_camera)
-	_update_camera()
+func _create_preview_model() -> void:
+	model = Node3D.new()
+	model.name = "PreviewQuadcopter"
+	drone.add_child(model)
+	var body_mat := _mat(Color(0.12, 0.18, 0.25), 0.35)
+	var blue := _mat(Color(0.06, 0.48, 0.9), 0.28)
+	var dark := _mat(Color(0.025, 0.035, 0.05), 0.45)
+	var lens := _mat(Color(0.01, 0.025, 0.045), 0.12)
+	_box(model, "Fuselage", Vector3(0.72, 0.2, 0.82), Vector3(0, 0, 0), body_mat)
+	_box(model, "Camera housing", Vector3(0.28, 0.2, 0.16), Vector3(0, -0.015, -0.43), body_mat)
+	_sphere(model, "FPV lens", 0.075, Vector3(0, -0.015, -0.525), lens)
+	var points := [Vector3(-0.9,0,-0.9), Vector3(0.9,0,-0.9), Vector3(-0.9,0,0.9), Vector3(0.9,0,0.9)]
+	for i in range(points.size()):
+		var p: Vector3 = points[i]
+		var arm := _box(model, "Arm_%d" % i, Vector3(1.3,0.07,0.1), Vector3(p.x*0.48,0,p.z*0.48), body_mat)
+		arm.rotation.y = atan2(p.z,p.x)
+		_cylinder(model, "Motor_%d" % i, 0.14, 0.13, p, blue)
+		var rotor := _box(model, "Rotor_%d" % i, Vector3(0.82,0.025,0.075), Vector3(p.x,0.105,p.z), dark)
+		rotor_nodes.append(rotor)
+	_box(model, "Landing_skid_L", Vector3(0.07,0.28,0.75), Vector3(-0.28,-0.22,0), dark)
+	_box(model, "Landing_skid_R", Vector3(0.07,0.28,0.75), Vector3(0.28,-0.22,0), dark)
 
-func _update_camera() -> void:
-	if _camera_pivot == null:
+func _mat(color: Color, metallic: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.metallic = metallic
+	m.roughness = 0.42
+	return m
+
+func _box(parent: Node3D, n: String, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = n
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+
+func _sphere(parent: Node3D, n: String, radius: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = n
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+
+func _cylinder(parent: Node3D, n: String, radius: float, height: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = n
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+
+func _setup_cameras() -> void:
+	fpv_camera = Camera3D.new()
+	fpv_camera.name = "FPVCamera"
+	fpv_camera.position = Vector3(0, 0.12, -0.48)
+	fpv_camera.rotation_degrees = Vector3(-2, 0, 0)
+	fpv_camera.fov = 105.0
+	fpv_camera.near = 0.03
+	drone.add_child(fpv_camera)
+
+	orbit_pivot = Node3D.new()
+	orbit_pivot.name = "ExternalCameraPivot"
+	add_child(orbit_pivot)
+	orbit_camera = Camera3D.new()
+	orbit_camera.name = "ExternalCamera"
+	orbit_camera.position = Vector3(0, 1.8, orbit_distance)
+	orbit_camera.fov = 60.0
+	orbit_camera.current = true
+	orbit_pivot.add_child(orbit_camera)
+	_update_orbit_camera()
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(drone):
 		return
-	_camera_pivot.position = _camera_target
-	_camera_pivot.rotation = Vector3(_orbit_pitch, _orbit_yaw, 0.0)
-	if _camera != null:
-		_camera.position = Vector3(0.0, 0.0, orbit_distance)
+
+	var forward := Input.get_action_strength("ui_up") - Input.get_action_strength("ui_down")
+	var strafe := Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
+	var lift := Input.get_action_strength("drone_up") - Input.get_action_strength("drone_down")
+	target_altitude = maxf(0.35, target_altitude + lift * altitude_speed * delta)
+
+	# Closed-loop altitude hold: gravity compensation + proportional/derivative correction.
+	var altitude_error := target_altitude - drone.global_position.y
+	var vertical_speed_error := -drone.linear_velocity.y
+	var lift_accel := 9.8 + altitude_error * 5.0 + vertical_speed_error * 3.2
+	lift_accel = clampf(lift_accel, 0.0, 22.0)
+	drone.apply_central_force(Vector3.UP * drone.mass * lift_accel)
+
+	# Tilt controls produce believable acceleration; no teleporting the model.
+	var pitch_input := -forward
+	var roll_input := -strafe
+	var max_tilt := deg_to_rad(max_tilt_degrees)
+	var pitch_torque := pitch_input * max_tilt * 8.0 - drone.angular_velocity.dot(drone.global_basis.x) * 2.2
+	var roll_torque := roll_input * max_tilt * 8.0 - drone.angular_velocity.dot(drone.global_basis.z) * 2.2
+	var yaw_input := Input.get_action_strength("yaw_right") - Input.get_action_strength("yaw_left")
+	var yaw_torque := yaw_input * max_yaw_rate * 5.0 - drone.angular_velocity.dot(drone.global_basis.y) * 1.8
+	drone.apply_torque(drone.global_basis.x * pitch_torque)
+	drone.apply_torque(drone.global_basis.z * roll_torque)
+	drone.apply_torque(drone.global_basis.y * yaw_torque)
+
+	var horizontal_velocity := drone.linear_velocity
+	horizontal_velocity.y = 0.0
+	if horizontal_velocity.length() > 18.0:
+		drone.linear_velocity.x = horizontal_velocity.normalized().x * 18.0
+		drone.linear_velocity.z = horizontal_velocity.normalized().z * 18.0
+
+	# Spin visible propellers with throttle/altitude demand.
+	var rotor_speed := 18.0 + lift_accel * 2.0
+	for rotor in rotor_nodes:
+		if is_instance_valid(rotor):
+			rotor.rotate_y(delta * rotor_speed)
+
+	orbit_pivot.global_position = drone.global_position
+	if not fpv_mode:
+		_update_orbit_camera()
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mouse_button := event as InputEventMouseButton
-		if mouse_button.button_index == MOUSE_BUTTON_RIGHT:
-			_dragging = mouse_button.pressed
-			_last_mouse = mouse_button.position
-		elif mouse_button.pressed and mouse_button.button_index == MOUSE_BUTTON_WHEEL_UP:
-			orbit_distance = maxf(min_distance, orbit_distance - zoom_step)
-			_update_camera()
-		elif mouse_button.pressed and mouse_button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			orbit_distance = minf(max_distance, orbit_distance + zoom_step)
-			_update_camera()
-	elif event is InputEventMouseMotion and _dragging:
-		var motion := event as InputEventMouseMotion
-		var mouse_delta: Vector2 = motion.position - _last_mouse
-		_last_mouse = motion.position
-		_orbit_yaw -= mouse_delta.x * orbit_sensitivity
-		_orbit_pitch = clampf(_orbit_pitch - mouse_delta.y * orbit_sensitivity, pitch_min, pitch_max)
-		_update_camera()
-	elif event is InputEventKey and event.pressed and not event.echo:
-		var key_event := event as InputEventKey
-		match key_event.keycode:
-			KEY_1:
-				_play_first_available(["hover", "Hover"])
-			KEY_2:
-				_play_first_available(["exploded_view", "Exploded_View", "Exploded View"])
-			KEY_3:
-				_play_first_available(["step_by_step", "Step_by_step", "Step By Step"])
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_F:
+				_toggle_camera()
 			KEY_R:
-				_reset_camera()
+				_reset_drone()
+			KEY_1:
+				_play_animation(["hover", "Hover"])
+			KEY_2:
+				_play_animation(["exploded_view", "Exploded_View", "Exploded View"])
+			KEY_3:
+				_play_animation(["step_by_step", "Step_by_step", "Step By Step"])
+	if event is InputEventMouseButton:
+		var b := event as InputEventMouseButton
+		if not fpv_mode:
+			if b.button_index == MOUSE_BUTTON_RIGHT:
+				dragging = b.pressed
+				last_mouse = b.position
+			elif b.pressed and b.button_index == MOUSE_BUTTON_WHEEL_UP:
+				orbit_distance = maxf(2.0, orbit_distance - 0.6)
+				_update_orbit_camera()
+			elif b.pressed and b.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				orbit_distance = minf(18.0, orbit_distance + 0.6)
+				_update_orbit_camera()
+	if event is InputEventMouseMotion:
+		var m := event as InputEventMouseMotion
+		if fpv_mode:
+			# FPV look is rate-controlled by body torque; cursor is captured in this mode.
+			drone.apply_torque(drone.global_basis.y * -m.relative.x * 0.035)
+			drone.apply_torque(drone.global_basis.x * -m.relative.y * 0.025)
+		elif dragging:
+			var d: Vector2 = m.position - last_mouse
+			last_mouse = m.position
+			orbit_yaw -= d.x * orbit_sensitivity
+			orbit_pitch = clampf(orbit_pitch - d.y * orbit_sensitivity, -1.0, 0.25)
+			_update_orbit_camera()
 
-func _process(delta: float) -> void:
-	if _model == null:
+func _toggle_camera() -> void:
+	fpv_mode = not fpv_mode
+	fpv_camera.current = fpv_mode
+	orbit_camera.current = not fpv_mode
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if fpv_mode else Input.MOUSE_MODE_VISIBLE
+	print("Camera: ", "FPV" if fpv_mode else "External")
+
+func _update_orbit_camera() -> void:
+	if not is_instance_valid(orbit_pivot):
 		return
-	var direction := Vector3.ZERO
-	if Input.is_key_pressed(KEY_W):
-		direction.z -= 1.0
-	if Input.is_key_pressed(KEY_S):
-		direction.z += 1.0
-	if Input.is_key_pressed(KEY_A):
-		direction.x -= 1.0
-	if Input.is_key_pressed(KEY_D):
-		direction.x += 1.0
-	if Input.is_key_pressed(KEY_E):
-		direction.y += 1.0
-	if Input.is_key_pressed(KEY_Q):
-		direction.y -= 1.0
-	if direction.length_squared() > 0.0:
-		direction = direction.normalized()
-		var movement := direction * move_speed * delta
-		_model.position += movement
-		_camera_target += movement
-		_update_camera()
+	orbit_pivot.rotation = Vector3(orbit_pitch, orbit_yaw, 0)
+	orbit_camera.position = Vector3(0, 1.2, orbit_distance)
+	orbit_camera.look_at(drone.global_position + Vector3(0, 0.1, 0), Vector3.UP)
 
-func _play_first_available(candidates: Array[String]) -> void:
-	if _animation_player == null:
-		push_warning("No AnimationPlayer was found. Add the animated GLB to assets.")
-		return
-	for animation_name in candidates:
-		if _animation_player.has_animation(animation_name):
-			_animation_player.play(animation_name)
-			print("Playing animation: ", animation_name)
-			return
-	var available := _animation_player.get_animation_list()
-	push_warning("Animation not found. Available animations: %s" % str(available))
-
-func _reset_camera() -> void:
-	_orbit_yaw = 0.0
-	_orbit_pitch = -0.35
+func _reset_drone() -> void:
+	drone.global_position = Vector3(0, 2, 0)
+	drone.global_rotation = Vector3.ZERO
+	drone.linear_velocity = Vector3.ZERO
+	drone.angular_velocity = Vector3.ZERO
+	target_altitude = 2.0
+	orbit_yaw = 0.0
+	orbit_pitch = -0.25
 	orbit_distance = 7.0
-	_camera_target = Vector3(0.0, 1.0, 0.0)
-	_update_camera()
+	_update_orbit_camera()
+
+func _play_animation(candidates: Array[String]) -> void:
+	if not animation_player:
+		return
+	for candidate in candidates:
+		if animation_player.has_animation(candidate):
+			animation_player.play(candidate)
+			print("Playing animation: ", candidate)
+			return
+	print("Animation not found. Available: ", animation_player.get_animation_list())
 
 func _print_controls() -> void:
-	print("BAS controls: RMB drag = orbit | mouse wheel = zoom | WASD/QE = move drone")
-	print("1 = hover | 2 = exploded_view | 3 = step_by_step | R = reset camera")
+	print("BAS controls: WASD = tilt/flight | Q/E = descend/ascend | arrows = yaw | F = FPV/external | RMB drag = orbit | wheel = zoom | R = reset | 1-3 = model clips")
