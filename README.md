@@ -1,48 +1,37 @@
 # BAS — Drone Sandbox
 
-Godot 4 quadcopter sandbox with a rigid-body flight controller, altitude hold, an FPV camera mounted to the drone, and an external follow camera.
+Godot 4 arcade drone sandbox with a rigid-body flight prototype, automatic model sizing, FPV as the default view, and an optional external follow camera.
 
-## Add the original drone model
+## Original model
 
-The original animated model is included in the repository root:
+The original model is included at:
 
 `animated_drone.glb`
 
-The imported GLB is instanced under the in-game physics body so it follows movement and collisions. The placeholder preview has been disabled; if the original asset is missing, the project reports an error instead of showing primitive geometry. The script searches its hierarchy for an `AnimationPlayer` and rotor/propeller nodes. If your model uses a different forward axis, scale, or rotor naming, adjust the model root in the Inspector or tell me its hierarchy so I can map it precisely.
+At startup, the project calculates the visible mesh bounds, uniformly scales the model to a sensible in-game size, and centers it on the physics body. It keeps the imported model hierarchy and animation tracks intact. The GLTF forward direction is treated as **-Z**, with **+X** as the right side.
 
 ## Controls
 
-- **W / S** — pitch forward / backward
-- **A / D** — roll left / right
-- **E / Q** — increase / decrease altitude target
+- **W / S** — forward / backward
+- **A / D** — left / right
+- **E / Q** — altitude target up / down
 - **Left / Right arrows** — yaw
-- **Gamepad:** left stick — in-game movement axes; right stick horizontal — yaw; triggers — altitude target up/down
-- **F** — switch FPV camera / external camera
-- **FPV mode:** mouse movement controls aircraft yaw/pitch; cursor is captured
-- **External mode:** right mouse drag orbits; mouse wheel zooms
-- **R** — reset aircraft
-- **1 / 2 / 3** — play hover / exploded-view / step-by-step animation when present
+- **Gamepad:** left stick — movement; right stick horizontal — yaw; triggers — altitude target
+- **Mouse in FPV** — look around from the drone camera
+- **V** — switch FPV / external follow camera
+- **External camera:** hold right mouse button and drag to orbit; mouse wheel to zoom
+- **R** — reset
+
+## Automatic animations
+
+The project automatically starts an ambient/hover/idle animation when one is available. If the model contains a flight/movement animation, it switches to that while moving and returns to hover/idle when stationary. Demonstration clips such as exploded-view and step-by-step are not played at random or bound to number keys.
 
 ## Flight model
 
-The drone is a `RigidBody3D` with mass, gravity, linear/angular damping, a collision shape, altitude-hold feedback, and torque-based attitude control. Flight inputs apply forces and torques rather than moving the model by changing its position. The ground is a static collision body.
-
-This is a playable prototype controller, not a calibrated real-world multirotor simulator. Motor mixing, battery discharge, per-motor thrust curves, aerodynamic drag, and prop wash are not yet modeled.
+The drone is a `RigidBody3D` with gravity, damping, collision, altitude-hold feedback, and torque-based attitude control. This is a playable arcade prototype, not a calibrated real-world multirotor simulator.
 
 ## Run
 
 1. Install Godot 4.3 or newer.
 2. Open `project.godot`.
 3. Press F6/F5 or Run Project.
-
-## Project structure
-
-```
-BAS/
-├── animated_drone.glb       # original animated drone model
-├── scenes/
-│   └── main.tscn
-├── scripts/
-│   └── drone_viewer.gd
-└── project.godot
-```
