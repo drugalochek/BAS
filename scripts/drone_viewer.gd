@@ -9,15 +9,15 @@ extends Node3D
 @export var orbit_sensitivity: float = 0.008
 @export var zoom_step: float = 0.8
 @export var move_speed: float = 3.0
-@export var pitch_min: float = -0.15
-@export var pitch_max: float = 1.15
+@export var pitch_min: float = -1.15
+@export var pitch_max: float = 0.15
 
 var _model: Node3D
 var _camera_pivot: Node3D
 var _camera: Camera3D
 var _animation_player: AnimationPlayer
 var _orbit_yaw: float = 0.0
-var _orbit_pitch: float = 0.35
+var _orbit_pitch: float = -0.35
 var _dragging: bool = false
 var _last_mouse: Vector2 = Vector2.ZERO
 var _camera_target: Vector3 = Vector3(0.0, 1.0, 0.0)
@@ -260,7 +260,7 @@ func _play_first_available(candidates: Array[String]) -> void:
 
 func _reset_camera() -> void:
 	_orbit_yaw = 0.0
-	_orbit_pitch = 0.35
+	_orbit_pitch = -0.35
 	orbit_distance = 7.0
 	_camera_target = Vector3(0.0, 1.0, 0.0)
 	_update_camera()
