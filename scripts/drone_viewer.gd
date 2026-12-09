@@ -33,6 +33,7 @@ var flight_animation := ""
 var active_motion_animation := ""
 var rotor_nodes: Array[Node3D] = []
 var model_bounds := AABB(Vector3(-0.9, -0.3, -0.9), Vector3(1.8, 0.6, 1.8))
+var camera_bone_found := false
 
 func _ready() -> void:
 	_setup_world()
@@ -101,8 +102,9 @@ func _setup_drone() -> void:
 
 	var collider := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(0.9, 0.28, 0.9)
+	box.size = Vector3(0.7, 0.12, 0.7)
 	collider.shape = box
+	collider.position.y = -0.02
 	drone.add_child(collider)
 
 func _load_model() -> void:
@@ -119,14 +121,16 @@ func _load_model() -> void:
 		return
 
 	visual_pivot = Node3D.new()
-	visual_pivot.name = "VisualForwardCorrection"
-	visual_pivot.rotation.y = PI
+	visual_pivot.name = "OriginalModelPivot"
+	# The GLB camera mount is on the model's +Z end. Do not rotate the model 180 degrees.
 	drone.add_child(visual_pivot)
 	model.name = "OriginalDroneModel"
 	visual_pivot.add_child(model)
 
 	_find_model_features(model)
 	_normalize_model_size_and_origin()
+	_setup_landing_gear()
+	_setup_model_camera()
 	_choose_automatic_animations()
 
 func _find_model_features(node: Node) -> void:
@@ -207,16 +211,69 @@ func _play_motion_animation(clip_name: String) -> void:
 	animation_player.play(clip_name)
 	active_motion_animation = clip_name
 
-func _setup_cameras() -> void:
-	fpv_camera = Camera3D.new()
-	fpv_camera.name = "OnboardCamera"
-	# Camera sits at the corrected nose and looks along the corrected +Z flight direction.
-	fpv_camera.position = Vector3(0.0, clampf(model_bounds.size.y * 0.08, 0.035, 0.12), model_bounds.size.z * 0.43)
-	fpv_camera.rotation = Vector3(0.0, PI, 0.0)
-	fpv_camera.fov = 88.0
-	fpv_camera.near = 0.02
-	drone.add_child(fpv_camera)
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var found := _find_skeleton(child)
+		if found != null:
+			return found
+	return null
 
+func _setup_model_camera() -> void:
+	# The imported GLB has no Camera3D resource. Its actual camera is a skinned
+	# model part driven by the camera_jnt bone, so attach our view camera to that bone.
+	var skeleton := _find_skeleton(model)
+	if skeleton != null:
+		for bone_index in range(skeleton.get_bone_count()):
+			var bone_name := skeleton.get_bone_name(bone_index).to_lower()
+			if "camera_jnt" in bone_name:
+				var attachment := BoneAttachment3D.new()
+				attachment.name = "FPVCameraBoneAttachment"
+				attachment.bone_idx = bone_index
+				skeleton.add_child(attachment)
+				fpv_camera = Camera3D.new()
+				fpv_camera.name = "OnboardCamera"
+				fpv_camera.position = Vector3(0.0, 0.0, 0.035)
+				fpv_camera.rotation = Vector3(0.0, PI, 0.0)
+				fpv_camera.scale = Vector3.ONE / maxf(model.scale.x, 0.001)
+				fpv_camera.fov = 88.0
+				fpv_camera.near = 0.02
+				attachment.add_child(fpv_camera)
+				camera_bone_found = true
+				print("FPV camera attached to model bone: ", skeleton.get_bone_name(bone_index))
+				break
+	if not camera_bone_found:
+		push_warning("camera_jnt bone not found; using a nose-position fallback camera.")
+		fpv_camera = Camera3D.new()
+		fpv_camera.name = "OnboardCameraFallback"
+		fpv_camera.position = Vector3(0.0, 0.0, model_bounds.size.z * 0.43)
+		fpv_camera.rotation = Vector3(0.0, PI, 0.0)
+		fpv_camera.fov = 88.0
+		fpv_camera.near = 0.02
+		drone.add_child(fpv_camera)
+
+func _setup_landing_gear() -> void:
+	# The visible GLB already has four legs. Add matching foot colliders so the
+	# rigid body rests on those feet instead of its central chassis collider.
+	var half_x := maxf(model_bounds.size.x * 0.36, 0.25)
+	var half_z := maxf(model_bounds.size.z * 0.36, 0.25)
+	var foot_y := -model_bounds.size.y * 0.46
+	var foot_radius := 0.075
+	for x_sign in [-1.0, 1.0]:
+		for z_sign in [-1.0, 1.0]:
+			var foot := CollisionShape3D.new()
+			foot.name = "LandingFoot_%s_%s" % [str(x_sign), str(z_sign)]
+			var sphere := SphereShape3D.new()
+			sphere.radius = foot_radius
+			foot.shape = sphere
+			foot.position = Vector3(half_x * x_sign, foot_y, half_z * z_sign)
+			drone.add_child(foot)
+	ground_rest_height = maxf(0.22, -foot_y + foot_radius + 0.015)
+	target_altitude = maxf(target_altitude, ground_rest_height + 1.5)
+	print("Landing gear colliders ready; rest height: ", ground_rest_height)
+
+func _setup_cameras() -> void:
 	orbit_pivot = Node3D.new()
 	orbit_pivot.name = "ExternalCameraPivot"
 	add_child(orbit_pivot)
@@ -253,8 +310,8 @@ func _physics_process(delta: float) -> void:
 	target_altitude = clampf(target_altitude + altitude_input * altitude_speed * delta, ground_rest_height, 12.0)
 	var altitude_error := target_altitude - drone.global_position.y
 	var vertical_speed_error := -drone.linear_velocity.y
-	var close_to_ground := drone.global_position.y <= ground_rest_height + 0.22
-	landed = close_to_ground and target_altitude <= ground_rest_height + 0.025 and absf(drone.linear_velocity.y) < 0.45
+	var close_to_ground := drone.global_position.y <= ground_rest_height + 0.07
+	landed = close_to_ground and target_altitude <= ground_rest_height + 0.025 and absf(drone.linear_velocity.y) < 0.25
 
 	var lift_accel := 0.0
 	if motors_on and not landed:
@@ -384,4 +441,4 @@ func _reset_drone() -> void:
 	_update_orbit_camera()
 
 func _print_controls() -> void:
-	print("BAS: FPV camera at model nose | WASD pitch/roll | arrows altitude/yaw | SPACE motors on/off | V external view | R reset")
+	print("BAS: FPV camera follows the model camera_jnt bone | landing on four leg colliders | SPACE motors on/off | V external view | R reset")
