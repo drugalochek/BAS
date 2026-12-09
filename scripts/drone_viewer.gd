@@ -348,10 +348,10 @@ func _physics_process(delta: float) -> void:
 
 	# Keyboard: A = left bank, D = right bank; W/S = altitude; Left arrow = yaw left, Right arrow = yaw right.
 	var pitch_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
-	var roll_input := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+	var roll_input := float(Input.is_key_pressed(KEY_A)) - float(Input.is_key_pressed(KEY_D))
 	var altitude_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
-	# With the imported +Z nose axis, positive yaw torque turns left; map the keys to that sign.
-	var yaw_input := float(Input.is_key_pressed(KEY_LEFT)) - float(Input.is_key_pressed(KEY_RIGHT))
+	# With the imported +Z nose axis, positive yaw torque around local +Y turns the +Z nose right; map the keys to that sign.
+	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 
 	# Gamepad: left stick Y = height, X = yaw; right stick Y = pitch, X = roll.
 	var pads := Input.get_connected_joypads()
