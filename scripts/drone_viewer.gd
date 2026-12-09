@@ -128,28 +128,6 @@ func _center_model_visuals() -> void:
 	# Keep imported hierarchy and animations intact; only normalize its root transform.
 	model.position = Vector3.ZERO
 
-func _create_preview_model() -> void:
-	model = Node3D.new()
-	model.name = "PreviewQuadcopter"
-	drone.add_child(model)
-	var body_mat := _mat(Color(0.12, 0.18, 0.25), 0.35)
-	var blue := _mat(Color(0.06, 0.48, 0.9), 0.28)
-	var dark := _mat(Color(0.025, 0.035, 0.05), 0.45)
-	var lens := _mat(Color(0.01, 0.025, 0.045), 0.12)
-	_box(model, "Fuselage", Vector3(0.72, 0.2, 0.82), Vector3(0, 0, 0), body_mat)
-	_box(model, "Camera housing", Vector3(0.28, 0.2, 0.16), Vector3(0, -0.015, -0.43), body_mat)
-	_sphere(model, "FPV lens", 0.075, Vector3(0, -0.015, -0.525), lens)
-	var points := [Vector3(-0.9,0,-0.9), Vector3(0.9,0,-0.9), Vector3(-0.9,0,0.9), Vector3(0.9,0,0.9)]
-	for i in range(points.size()):
-		var p: Vector3 = points[i]
-		var arm := _box(model, "Arm_%d" % i, Vector3(1.3,0.07,0.1), Vector3(p.x*0.48,0,p.z*0.48), body_mat)
-		arm.rotation.y = atan2(p.z,p.x)
-		_cylinder(model, "Motor_%d" % i, 0.14, 0.13, p, blue)
-		var rotor := _box(model, "Rotor_%d" % i, Vector3(0.82,0.025,0.075), Vector3(p.x,0.105,p.z), dark)
-		rotor_nodes.append(rotor)
-	_box(model, "Landing_skid_L", Vector3(0.07,0.28,0.75), Vector3(-0.28,-0.22,0), dark)
-	_box(model, "Landing_skid_R", Vector3(0.07,0.28,0.75), Vector3(0.28,-0.22,0), dark)
-
 func _deadzone(value: float, zone: float = 0.16) -> float:
 	return 0.0 if absf(value) < zone else signf(value) * (absf(value) - zone) / (1.0 - zone)
 
