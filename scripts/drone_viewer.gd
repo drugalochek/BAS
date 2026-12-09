@@ -214,9 +214,9 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
 
-	var forward := Input.get_action_strength("ui_up") - Input.get_action_strength("ui_down")
-	var strafe := Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
-	var lift := Input.get_action_strength("drone_up") - Input.get_action_strength("drone_down")
+	var forward := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
+	var strafe := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+	var lift := float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
 	target_altitude = maxf(0.35, target_altitude + lift * altitude_speed * delta)
 
 	# Closed-loop altitude hold: gravity compensation + proportional/derivative correction.
@@ -232,7 +232,7 @@ func _physics_process(delta: float) -> void:
 	var max_tilt := deg_to_rad(max_tilt_degrees)
 	var pitch_torque := pitch_input * max_tilt * 8.0 - drone.angular_velocity.dot(drone.global_basis.x) * 2.2
 	var roll_torque := roll_input * max_tilt * 8.0 - drone.angular_velocity.dot(drone.global_basis.z) * 2.2
-	var yaw_input := Input.get_action_strength("yaw_right") - Input.get_action_strength("yaw_left")
+	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 	var yaw_torque := yaw_input * max_yaw_rate * 5.0 - drone.angular_velocity.dot(drone.global_basis.y) * 1.8
 	drone.apply_torque(drone.global_basis.x * pitch_torque)
 	drone.apply_torque(drone.global_basis.z * roll_torque)
