@@ -264,7 +264,7 @@ func _physics_process(delta: float) -> void:
 	var up_axis := drone.global_basis.y
 	var forward_axis := drone.global_basis.z
 	var local_up := drone.global_basis.inverse() * Vector3.UP
-	var desired_pitch_rate := -pitch_input * max_tilt * 1.5
+	var desired_pitch_rate := pitch_input * max_tilt * 1.5
 	var desired_roll_rate := -roll_input * max_tilt * 1.5
 	var pitch_torque := (desired_pitch_rate - drone.angular_velocity.dot(right_axis)) * 3.2 + local_up.z * 5.5
 	var roll_torque := (desired_roll_rate - drone.angular_velocity.dot(forward_axis)) * 3.2 - local_up.x * 5.5
@@ -284,6 +284,7 @@ func _physics_process(delta: float) -> void:
 	if landed:
 		if animation_player and active_motion_animation != "" and animation_player.is_playing():
 			animation_player.pause()
+			active_motion_animation = ""
 		for rotor in rotor_nodes:
 			if is_instance_valid(rotor):
 				rotor.rotation.y = move_toward(rotor.rotation.y, 0.0, delta * 8.0)
@@ -291,6 +292,12 @@ func _physics_process(delta: float) -> void:
 		_play_motion_animation(flight_animation)
 	elif not moving and hover_animation != "":
 		_play_motion_animation(hover_animation)
+
+	if not landed and (animation_player == null or active_motion_animation == ""):
+		var rotor_speed := 10.0 + lift_accel * 1.25
+		for rotor in rotor_nodes:
+			if is_instance_valid(rotor):
+				rotor.rotate_y(delta * rotor_speed)
 
 	orbit_pivot.global_position = drone.global_position
 	if not fpv_mode:
