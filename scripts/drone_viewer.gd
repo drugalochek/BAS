@@ -1,5 +1,5 @@
 extends Node3D
-## BAS arcade drone sandbox. Visual nose and flight-forward are +Z.
+## BAS arcade drone sandbox. The visual camera/nose is aligned to the +Z flight axis.
 
 @export_file("*.glb") var model_path := "res://animated_drone.glb"
 @export var drone_mass := 1.4
@@ -34,6 +34,7 @@ var active_motion_animation := ""
 var rotor_nodes: Array[Node3D] = []
 var model_bounds := AABB(Vector3(-0.9, -0.3, -0.9), Vector3(1.8, 0.6, 1.8))
 var camera_bone_found := false
+var transparent_camera_parts := 0
 
 func _ready() -> void:
 	_setup_world()
@@ -122,12 +123,15 @@ func _load_model() -> void:
 
 	visual_pivot = Node3D.new()
 	visual_pivot.name = "OriginalModelPivot"
-	# The GLB camera mount is on the model's +Z end. Do not rotate the model 180 degrees.
+	# The original GLB's nose/camera is on -Z. Align it with the +Z flight axis
+	# by rotating only the visual pivot, never the rigid body or its physics axes.
+	visual_pivot.rotation.y = PI
 	drone.add_child(visual_pivot)
 	model.name = "OriginalDroneModel"
 	visual_pivot.add_child(model)
 
 	_find_model_features(model)
+	_make_camera_parts_transparent(model)
 	_normalize_model_size_and_origin()
 	_setup_landing_gear()
 	_setup_model_camera()
@@ -142,6 +146,41 @@ func _find_model_features(node: Node) -> void:
 			rotor_nodes.append(node as Node3D)
 	for child in node.get_children():
 		_find_model_features(child)
+
+func _looks_like_camera_part(label: String) -> bool:
+	var lower := label.to_lower()
+	return "camera" in lower or "lens" in lower or "gimbal" in lower or "cam_" in lower or lower.begins_with("cam")
+
+func _make_camera_parts_transparent(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mesh_instance := node as MeshInstance3D
+		var mesh_label := ""
+		if mesh_instance.mesh != null:
+			mesh_label = mesh_instance.mesh.resource_name.to_lower()
+		if _looks_like_camera_part(mesh_instance.name) or _looks_like_camera_part(mesh_label):
+			mesh_instance.transparency = 0.88
+			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			transparent_camera_parts += 1
+		elif mesh_instance.mesh != null:
+			for surface_index in range(mesh_instance.mesh.get_surface_count()):
+				var surface_label := mesh_instance.mesh.surface_get_name(surface_index).to_lower()
+				var surface_material := mesh_instance.get_active_material(surface_index)
+				if surface_material != null:
+					surface_label += " " + surface_material.resource_name.to_lower()
+				if _looks_like_camera_part(surface_label):
+					if surface_material is StandardMaterial3D:
+						var transparent_material := (surface_material as StandardMaterial3D).duplicate() as StandardMaterial3D
+						transparent_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						var tint := transparent_material.albedo_color
+						tint.a = 0.14
+						transparent_material.albedo_color = tint
+						transparent_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+						mesh_instance.set_surface_override_material(surface_index, transparent_material)
+						mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						transparent_camera_parts += 1
+	for child in node.get_children():
+		_make_camera_parts_transparent(child)
+
 
 func _normalize_model_size_and_origin() -> void:
 	var found_bounds := false
@@ -235,7 +274,6 @@ func _setup_model_camera() -> void:
 				fpv_camera = Camera3D.new()
 				fpv_camera.name = "OnboardCamera"
 				fpv_camera.position = Vector3(0.0, 0.0, 0.035)
-				fpv_camera.rotation = Vector3(0.0, PI, 0.0)
 				fpv_camera.scale = Vector3.ONE / maxf(model.scale.x, 0.001)
 				fpv_camera.fov = 88.0
 				fpv_camera.near = 0.02
@@ -248,7 +286,6 @@ func _setup_model_camera() -> void:
 		fpv_camera = Camera3D.new()
 		fpv_camera.name = "OnboardCameraFallback"
 		fpv_camera.position = Vector3(0.0, 0.0, model_bounds.size.z * 0.43)
-		fpv_camera.rotation = Vector3(0.0, PI, 0.0)
 		fpv_camera.fov = 88.0
 		fpv_camera.near = 0.02
 		drone.add_child(fpv_camera)
@@ -272,6 +309,10 @@ func _setup_landing_gear() -> void:
 	ground_rest_height = maxf(0.22, -foot_y + foot_radius + 0.015)
 	target_altitude = maxf(target_altitude, ground_rest_height + 1.5)
 	print("Landing gear colliders ready; rest height: ", ground_rest_height)
+	if transparent_camera_parts > 0:
+		print("Transparent camera mesh parts: ", transparent_camera_parts)
+	else:
+		push_warning("No separately named camera/lens mesh or surface was found; check imported mesh names.")
 
 func _setup_cameras() -> void:
 	orbit_pivot = Node3D.new()
@@ -288,6 +329,17 @@ func _deadzone(value: float, zone: float = 0.14) -> float:
 		return 0.0
 	return signf(value) * (absf(value) - zone) / (1.0 - zone)
 
+func _process(_delta: float) -> void:
+	_update_fpv_camera_orientation()
+
+func _update_fpv_camera_orientation() -> void:
+	if not is_instance_valid(fpv_camera) or not is_instance_valid(drone):
+		return
+	# Camera3D looks along local -Z. With the drone's nose on +Z, PI points forward.
+	# Subtract mouse yaw so moving the mouse right looks to the drone's right (-X).
+	var camera_offset := Basis.from_euler(Vector3(fpv_pitch, PI - fpv_yaw, 0.0))
+	fpv_camera.global_basis = drone.global_basis * camera_offset
+
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
@@ -296,13 +348,14 @@ func _physics_process(delta: float) -> void:
 	var pitch_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
 	var roll_input := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
 	var altitude_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
-	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
+	# With +Z as forward, right is -X and a right turn is negative Y rotation.
+	var yaw_input := float(Input.is_key_pressed(KEY_LEFT)) - float(Input.is_key_pressed(KEY_RIGHT))
 
 	# Gamepad: left stick Y = height, X = yaw; right stick Y = pitch, X = roll.
 	var pads := Input.get_connected_joypads()
 	if not pads.is_empty():
 		var pad_id: int = pads[0]
-		yaw_input = _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X))
+		yaw_input = -_deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X))
 		altitude_input = -_deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_Y))
 		roll_input = _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X))
 		pitch_input = -_deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_Y))
@@ -325,7 +378,7 @@ func _physics_process(delta: float) -> void:
 	var forward_axis := drone.global_basis.z
 	var local_up := drone.global_basis.inverse() * Vector3.UP
 	var desired_pitch_rate := pitch_input * max_tilt * 1.35
-	var desired_roll_rate := -roll_input * max_tilt * 1.35
+	var desired_roll_rate := roll_input * max_tilt * 1.35
 	var pitch_torque := (desired_pitch_rate - drone.angular_velocity.dot(right_axis)) * 3.0 + local_up.z * 5.0
 	var roll_torque := (desired_roll_rate - drone.angular_velocity.dot(forward_axis)) * 3.0 - local_up.x * 5.0
 	var yaw_torque := (yaw_input * max_yaw_rate - drone.angular_velocity.dot(up_axis)) * 2.6
@@ -397,9 +450,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
 		if fpv_mode:
-			fpv_yaw = wrapf(fpv_yaw - motion.relative.x * 0.002, -PI, PI)
+			fpv_yaw = wrapf(fpv_yaw + motion.relative.x * 0.002, -PI, PI)
 			fpv_pitch = clampf(fpv_pitch - motion.relative.y * 0.002, deg_to_rad(-65), deg_to_rad(65))
-			fpv_camera.rotation = Vector3(fpv_pitch, PI + fpv_yaw, 0.0)
+			_update_fpv_camera_orientation()
 		elif dragging:
 			var mouse_delta: Vector2 = motion.position - last_mouse
 			last_mouse = motion.position
@@ -421,7 +474,8 @@ func _update_orbit_camera() -> void:
 		return
 	orbit_pivot.global_position = drone.global_position
 	orbit_pivot.rotation = Vector3(orbit_pitch, orbit_yaw, 0.0)
-	orbit_camera.position = Vector3(0.0, 1.0, orbit_distance)
+	# The drone's nose is +Z, so keep the follow camera behind it on -Z.
+	orbit_camera.position = Vector3(0.0, 1.0, -orbit_distance)
 	orbit_camera.look_at(drone.global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP)
 
 func _reset_drone() -> void:
@@ -434,7 +488,7 @@ func _reset_drone() -> void:
 	landed = false
 	fpv_yaw = 0.0
 	fpv_pitch = 0.0
-	fpv_camera.rotation = Vector3(0.0, PI, 0.0)
+	_update_fpv_camera_orientation()
 	orbit_yaw = 0.0
 	orbit_pitch = -0.22
 	orbit_distance = 5.0
