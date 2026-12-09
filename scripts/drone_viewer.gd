@@ -166,7 +166,7 @@ func _make_camera_parts_transparent(node: Node, parent_label: String = "") -> vo
 			transparent_camera_parts += 1
 		elif mesh_instance.mesh != null:
 			for surface_index in range(mesh_instance.mesh.get_surface_count()):
-				var surface_label := mesh_instance.mesh.surface_get_name(surface_index).to_lower()
+				var surface_label: String = str(mesh_instance.mesh.surface_get_name(surface_index)).to_lower()
 				var surface_material := mesh_instance.get_active_material(surface_index)
 				if surface_material != null:
 					surface_label += " " + surface_material.resource_name.to_lower()
@@ -338,7 +338,7 @@ func _update_fpv_camera_orientation() -> void:
 	if not is_instance_valid(fpv_camera) or not is_instance_valid(drone):
 		return
 	# Camera3D looks along local -Z. With the drone's nose on +Z, PI points forward.
-	# Subtract mouse yaw so moving the mouse right looks to the drone's right (-X).
+	# Mouse right must look right; mouse down must look down.
 	var camera_offset := Basis.from_euler(Vector3(fpv_pitch, PI - fpv_yaw, 0.0))
 	fpv_camera.global_basis = drone.global_basis * camera_offset
 
@@ -346,12 +346,12 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
 
-	# Keyboard: A = left bank, D = right bank; W/S = altitude; Left/Right = yaw left/right.
+	# Keyboard: A = left bank, D = right bank; W/S = altitude; Left arrow = yaw left, Right arrow = yaw right.
 	var pitch_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
-	var roll_input := float(Input.is_key_pressed(KEY_A)) - float(Input.is_key_pressed(KEY_D))
+	var roll_input := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
 	var altitude_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
-	# With +Z as forward, right is -X and a right turn is negative Y rotation.
-	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
+	# With the imported +Z nose axis, positive yaw torque turns left; map the keys to that sign.
+	var yaw_input := float(Input.is_key_pressed(KEY_LEFT)) - float(Input.is_key_pressed(KEY_RIGHT))
 
 	# Gamepad: left stick Y = height, X = yaw; right stick Y = pitch, X = roll.
 	var pads := Input.get_connected_joypads()
@@ -452,8 +452,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
 		if fpv_mode:
-			fpv_yaw = wrapf(fpv_yaw - motion.relative.x * 0.002, -PI, PI)
-			fpv_pitch = clampf(fpv_pitch + motion.relative.y * 0.002, deg_to_rad(-65), deg_to_rad(65))
+			fpv_yaw = wrapf(fpv_yaw + motion.relative.x * 0.002, -PI, PI)
+			fpv_pitch = clampf(fpv_pitch - motion.relative.y * 0.002, deg_to_rad(-65), deg_to_rad(65))
 			_update_fpv_camera_orientation()
 		elif dragging:
 			var mouse_delta: Vector2 = motion.position - last_mouse
@@ -497,4 +497,4 @@ func _reset_drone() -> void:
 	_update_orbit_camera()
 
 func _print_controls() -> void:
-	print("BAS: A left bank / D right bank | W/S altitude | arrows pitch/yaw | inverted FPV mouse look | SPACE motors | V external | R reset")
+	print("BAS: A/D bank left/right | W/S altitude | Up/Down pitch | Left/Right yaw left/right | mouse right/up looks right/up | SPACE motors | V external | R reset")
