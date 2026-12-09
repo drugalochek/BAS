@@ -1,14 +1,15 @@
 extends Node3D
-## BAS — arcade drone sandbox. Imported GLTF convention: forward is -Z, right is +X.
+## BAS — arcade-only drone sandbox. Visual model nose is flipped to +Z.
 
 @export_file("*.glb") var model_path := "res://animated_drone.glb"
 @export var drone_mass := 1.4
-@export var max_tilt_degrees := 28.0
-@export var max_yaw_rate := 2.0
-@export var altitude_speed := 2.2
+@export var max_tilt_degrees := 24.0
+@export var max_yaw_rate := 1.5
+@export var altitude_speed := 1.6
 @export var orbit_distance := 5.0
 @export var orbit_sensitivity := 0.008
 @export var model_target_size := 1.8
+@export var landing_height := 0.42
 
 var drone: RigidBody3D
 var model: Node3D
@@ -29,6 +30,7 @@ var flight_animation := ""
 var active_motion_animation := ""
 var rotor_nodes: Array[Node3D] = []
 var model_bounds := AABB(Vector3(-0.9, -0.3, -0.9), Vector3(1.8, 0.6, 1.8))
+var landed := false
 
 func _ready() -> void:
 	_setup_world()
@@ -88,8 +90,8 @@ func _setup_drone() -> void:
 	drone.name = "DronePhysicsBody"
 	drone.mass = drone_mass
 	drone.gravity_scale = 1.0
-	drone.linear_damp = 0.35
-	drone.angular_damp = 1.8
+	drone.linear_damp = 1.1
+	drone.angular_damp = 3.2
 	drone.continuous_cd = true
 	drone.can_sleep = false
 	drone.position = Vector3(0, 2, 0)
@@ -117,6 +119,8 @@ func _load_model() -> void:
 	drone.add_child(model)
 	_find_model_features(model)
 	_normalize_model_size_and_origin()
+	# Reverse front/back of the imported visual model. The new nose is local +Z.
+	model.rotation.y = PI
 	_choose_automatic_animations()
 
 func _find_model_features(node: Node) -> void:
@@ -146,7 +150,6 @@ func _normalize_model_size_and_origin() -> void:
 	if not found_bounds or combined.size.length() < 0.001:
 		push_warning("Could not calculate model bounds; keeping imported size.")
 		return
-
 	model_bounds = combined
 	var largest_axis := maxf(combined.size.x, maxf(combined.size.y, combined.size.z))
 	var uniform_scale := model_target_size / maxf(largest_axis, 0.001)
@@ -186,8 +189,6 @@ func _choose_automatic_animations() -> void:
 		_play_motion_animation(hover_animation)
 	elif flight_animation != "":
 		_play_motion_animation(flight_animation)
-	else:
-		print("No ambient/flight animation found; leaving authored demonstration clips untouched.")
 
 func _is_instructional_clip(clip_name: String) -> bool:
 	return "explode" in clip_name or "step" in clip_name or "assembly" in clip_name or "disassembly" in clip_name
@@ -201,15 +202,14 @@ func _play_motion_animation(clip_name: String) -> void:
 	clip.loop_mode = Animation.LOOP_LINEAR
 	animation_player.play(clip_name)
 	active_motion_animation = clip_name
-	print("Automatic animation: ", clip_name)
 
 func _setup_cameras() -> void:
 	fpv_camera = Camera3D.new()
 	fpv_camera.name = "FPVCamera"
-	# GLTF forward is -Z; place the lens near the front of the normalized model.
-	fpv_camera.position = Vector3(0.0, clampf(model_bounds.size.y * 0.10, 0.04, 0.16), -model_bounds.size.z * 0.43)
-	fpv_camera.rotation = Vector3.ZERO
-	fpv_camera.fov = 100.0
+	# Nose is now +Z after reversing the imported model.
+	fpv_camera.position = Vector3(0.0, clampf(model_bounds.size.y * 0.10, 0.04, 0.16), model_bounds.size.z * 0.43)
+	fpv_camera.rotation = Vector3(0.0, PI, 0.0)
+	fpv_camera.fov = 92.0
 	fpv_camera.near = 0.025
 	drone.add_child(fpv_camera)
 
@@ -223,68 +223,74 @@ func _setup_cameras() -> void:
 	orbit_pivot.global_position = drone.global_position
 	_update_orbit_camera()
 
-func _deadzone(value: float, zone: float = 0.16) -> float:
-	return 0.0 if absf(value) < zone else signf(value) * (absf(value) - zone) / (1.0 - zone)
+func _deadzone(value: float, zone: float = 0.14) -> float:
+	if absf(value) < zone:
+		return 0.0
+	return signf(value) * (absf(value) - zone) / (1.0 - zone)
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
 
-	var forward := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
-	var strafe := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
-	var lift := float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
+	# Keyboard: WASD = pitch/roll; arrows = altitude/yaw.
+	var pitch_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
+	var roll_input := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+	var altitude_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
 	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
+
+	# Gamepad: left stick Y = altitude, X = yaw; right stick Y = pitch, X = roll.
 	var pads := Input.get_connected_joypads()
 	if not pads.is_empty():
 		var pad_id: int = pads[0]
-		strafe = clampf(strafe + _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X)), -1.0, 1.0)
-		forward = clampf(forward - _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_Y)), -1.0, 1.0)
-		yaw_input = clampf(yaw_input + _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X)), -1.0, 1.0)
-		var trigger_left := (Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) + 1.0) * 0.5
-		var trigger_right := (Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) + 1.0) * 0.5
-		lift = clampf(lift + trigger_right - trigger_left, -1.0, 1.0)
+		yaw_input = _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X))
+		altitude_input = -_deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_Y))
+		roll_input = _deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X))
+		pitch_input = -_deadzone(Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_Y))
 
-	target_altitude = maxf(0.35, target_altitude + lift * altitude_speed * delta)
+	target_altitude = clampf(target_altitude + altitude_input * altitude_speed * delta, landing_height, 12.0)
 	var altitude_error := target_altitude - drone.global_position.y
 	var vertical_speed_error := -drone.linear_velocity.y
-	var lift_accel := clampf(9.8 + altitude_error * 5.0 + vertical_speed_error * 3.2, 0.0, 22.0)
-	drone.apply_central_force(Vector3.UP * drone.mass * lift_accel)
+	var near_ground := drone.global_position.y <= landing_height + 0.16
+	landed = target_altitude <= landing_height + 0.02 and near_ground and absf(drone.linear_velocity.y) < 0.35
 
-	# World-relative controls: W = forward (-Z), D = right (+X).
-	var pitch_input := -forward
-	var roll_input := -strafe
+	var lift_accel := 0.0
+	if not landed:
+		lift_accel = clampf(9.8 + altitude_error * 4.0 + vertical_speed_error * 2.8, 0.0, 18.0)
+		drone.apply_central_force(Vector3.UP * drone.mass * lift_accel)
+
+	# Soft attitude response and strong damping keep this arcade prototype controllable.
 	var max_tilt := deg_to_rad(max_tilt_degrees)
 	var right_axis := drone.global_basis.x
 	var up_axis := drone.global_basis.y
 	var forward_axis := drone.global_basis.z
 	var local_up := drone.global_basis.inverse() * Vector3.UP
-	var desired_pitch_rate := pitch_input * max_tilt * 2.2
-	var desired_roll_rate := roll_input * max_tilt * 2.2
-	var pitch_torque := (desired_pitch_rate - drone.angular_velocity.dot(right_axis)) * 4.0 + local_up.z * 7.0
-	var roll_torque := (desired_roll_rate - drone.angular_velocity.dot(forward_axis)) * 4.0 - local_up.x * 7.0
-	var yaw_torque := (yaw_input * max_yaw_rate - drone.angular_velocity.dot(up_axis)) * 3.0
+	var desired_pitch_rate := -pitch_input * max_tilt * 1.5
+	var desired_roll_rate := -roll_input * max_tilt * 1.5
+	var pitch_torque := (desired_pitch_rate - drone.angular_velocity.dot(right_axis)) * 3.2 + local_up.z * 5.5
+	var roll_torque := (desired_roll_rate - drone.angular_velocity.dot(forward_axis)) * 3.2 - local_up.x * 5.5
+	var yaw_torque := (yaw_input * max_yaw_rate - drone.angular_velocity.dot(up_axis)) * 2.8
 	drone.apply_torque(right_axis * pitch_torque)
 	drone.apply_torque(forward_axis * roll_torque)
 	drone.apply_torque(up_axis * yaw_torque)
 
-	var horizontal_velocity := drone.linear_velocity
-	horizontal_velocity.y = 0.0
-	if horizontal_velocity.length() > 18.0:
-		drone.linear_velocity.x = horizontal_velocity.normalized().x * 18.0
-		drone.linear_velocity.z = horizontal_velocity.normalized().z * 18.0
+	# Arcade air resistance limits drift and helps settle after releasing the sticks.
+	var horizontal := Vector3(drone.linear_velocity.x, 0.0, drone.linear_velocity.z)
+	if horizontal.length() > 10.0:
+		horizontal = horizontal.normalized() * 10.0
+		drone.linear_velocity.x = horizontal.x
+		drone.linear_velocity.z = horizontal.z
 
-	var moving := Vector2(drone.linear_velocity.x, drone.linear_velocity.z).length() > 1.2 or absf(forward) + absf(strafe) > 0.25
-	if moving and flight_animation != "":
+	var moving := horizontal.length() > 0.8 or absf(pitch_input) + absf(roll_input) > 0.2
+	if landed:
+		if animation_player and active_motion_animation != "" and animation_player.is_playing():
+			animation_player.pause()
+		for rotor in rotor_nodes:
+			if is_instance_valid(rotor):
+				rotor.rotation.y = move_toward(rotor.rotation.y, 0.0, delta * 8.0)
+	elif moving and flight_animation != "":
 		_play_motion_animation(flight_animation)
 	elif not moving and hover_animation != "":
 		_play_motion_animation(hover_animation)
-
-	# Only add procedural rotor spin if no authored motion clip is driving them.
-	if active_motion_animation == "" or animation_player == null:
-		var rotor_speed := 12.0 + lift_accel * 1.5
-		for rotor in rotor_nodes:
-			if is_instance_valid(rotor):
-				rotor.rotate_y(delta * rotor_speed)
 
 	orbit_pivot.global_position = drone.global_position
 	if not fpv_mode:
@@ -310,9 +316,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
 		if fpv_mode:
-			fpv_yaw = wrapf(fpv_yaw - motion.relative.x * 0.0025, -PI, PI)
-			fpv_pitch = clampf(fpv_pitch - motion.relative.y * 0.0025, deg_to_rad(-75), deg_to_rad(75))
-			fpv_camera.rotation = Vector3(fpv_pitch, fpv_yaw, 0.0)
+			fpv_yaw = wrapf(fpv_yaw - motion.relative.x * 0.002, -PI, PI)
+			fpv_pitch = clampf(fpv_pitch - motion.relative.y * 0.002, deg_to_rad(-65), deg_to_rad(65))
+			fpv_camera.rotation = Vector3(fpv_pitch, PI + fpv_yaw, 0.0)
 		elif dragging:
 			var mouse_delta: Vector2 = motion.position - last_mouse
 			last_mouse = motion.position
@@ -342,13 +348,16 @@ func _reset_drone() -> void:
 	drone.linear_velocity = Vector3.ZERO
 	drone.angular_velocity = Vector3.ZERO
 	target_altitude = 2.0
+	landed = false
 	fpv_yaw = 0.0
 	fpv_pitch = 0.0
-	fpv_camera.rotation = Vector3.ZERO
+	fpv_camera.rotation = Vector3(0.0, PI, 0.0)
 	orbit_yaw = 0.0
 	orbit_pitch = -0.22
 	orbit_distance = 5.0
+	if animation_player and hover_animation != "":
+		_play_motion_animation(hover_animation)
 	_update_orbit_camera()
 
 func _print_controls() -> void:
-	print("BAS: FPV starts by default | WASD move | Q/E altitude | arrows yaw | V external/FPV | R reset")
+	print("BAS controls: FPV | WASD pitch/roll | arrows up/down altitude, left/right yaw | gamepad left stick altitude/yaw, right stick pitch/roll | V external view | R reset")
