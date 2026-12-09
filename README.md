@@ -10,7 +10,7 @@ A Godot 4 starter project for viewing and testing the animated drone model, with
    `assets/drone_gltf.glb`
 4. Open `project.godot` in Godot and run the project.
 
-The model archive is not included in this repository yet; it is a separate ~30 MB binary asset. Keep the GLB at the exact path above, or change `model_path` on the root BAS node in the Inspector.
+The model archive is not included in this repository yet; it is a separate ~30 MB binary asset. Until you add it, the project automatically displays a procedural preview quadcopter, ground plane, lighting, and sky. Keep the GLB at the exact path above, or change `model_path` on the root BAS node in the Inspector.
 
 ## Controls
 
