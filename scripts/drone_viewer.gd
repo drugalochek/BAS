@@ -230,13 +230,20 @@ func _physics_process(delta: float) -> void:
 	var pitch_input := -forward
 	var roll_input := -strafe
 	var max_tilt := deg_to_rad(max_tilt_degrees)
-	var pitch_torque := pitch_input * max_tilt * 8.0 - drone.angular_velocity.dot(drone.global_basis.x) * 2.2
-	var roll_torque := roll_input * max_tilt * 8.0 - drone.angular_velocity.dot(drone.global_basis.z) * 2.2
+	var right_axis := drone.global_basis.x
+	var up_axis := drone.global_basis.y
+	var forward_axis := drone.global_basis.z
+	var local_up := drone.global_basis.inverse() * Vector3.UP
+	# Rate controller plus self-leveling correction: release the keys and the frame settles.
+	var desired_pitch_rate := pitch_input * max_tilt * 2.2
+	var desired_roll_rate := roll_input * max_tilt * 2.2
+	var pitch_torque := (desired_pitch_rate - drone.angular_velocity.dot(right_axis)) * 4.0 + local_up.z * 7.0
+	var roll_torque := (desired_roll_rate - drone.angular_velocity.dot(forward_axis)) * 4.0 - local_up.x * 7.0
 	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
-	var yaw_torque := yaw_input * max_yaw_rate * 5.0 - drone.angular_velocity.dot(drone.global_basis.y) * 1.8
-	drone.apply_torque(drone.global_basis.x * pitch_torque)
-	drone.apply_torque(drone.global_basis.z * roll_torque)
-	drone.apply_torque(drone.global_basis.y * yaw_torque)
+	var yaw_torque := (yaw_input * max_yaw_rate - drone.angular_velocity.dot(up_axis)) * 3.0
+	drone.apply_torque(right_axis * pitch_torque)
+	drone.apply_torque(forward_axis * roll_torque)
+	drone.apply_torque(up_axis * yaw_torque)
 
 	var horizontal_velocity := drone.linear_velocity
 	horizontal_velocity.y = 0.0
