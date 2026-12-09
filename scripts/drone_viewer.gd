@@ -1,5 +1,5 @@
 extends Node3D
-## BAS arcade drone sandbox. The visual camera/nose is aligned to the +Z flight axis.
+## BAS arcade drone sandbox. The imported camera/nose is already on the +Z flight axis.
 
 @export_file("*.glb") var model_path := "res://animated_drone.glb"
 @export var drone_mass := 1.4
@@ -123,9 +123,7 @@ func _load_model() -> void:
 
 	visual_pivot = Node3D.new()
 	visual_pivot.name = "OriginalModelPivot"
-	# The original GLB's nose/camera is on -Z. Align it with the +Z flight axis
-	# by rotating only the visual pivot, never the rigid body or its physics axes.
-	visual_pivot.rotation.y = PI
+	# The original GLB camera mount is already on +Z. Keep the imported orientation.
 	drone.add_child(visual_pivot)
 	model.name = "OriginalDroneModel"
 	visual_pivot.add_child(model)
@@ -151,13 +149,18 @@ func _looks_like_camera_part(label: String) -> bool:
 	var lower := label.to_lower()
 	return "camera" in lower or "lens" in lower or "gimbal" in lower or "cam_" in lower or lower.begins_with("cam")
 
-func _make_camera_parts_transparent(node: Node) -> void:
+func _make_camera_parts_transparent(node: Node, parent_label: String = "") -> void:
+	# GLB imports this part as Object_183; its parent chain contains camera.119_119.
+	# Carry ancestor names so the real camera mesh is found despite its generic mesh name.
+	var ancestry_label := (parent_label + " " + node.name).to_lower()
 	if node is MeshInstance3D:
 		var mesh_instance := node as MeshInstance3D
 		var mesh_label := ""
 		if mesh_instance.mesh != null:
 			mesh_label = mesh_instance.mesh.resource_name.to_lower()
-		if _looks_like_camera_part(mesh_instance.name) or _looks_like_camera_part(mesh_label):
+		var part_label := ancestry_label + " " + mesh_label
+		var is_camera_body := _looks_like_camera_part(part_label) and not ("camera_base" in part_label) and not ("screw" in part_label)
+		if is_camera_body:
 			mesh_instance.transparency = 0.88
 			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			transparent_camera_parts += 1
@@ -167,7 +170,7 @@ func _make_camera_parts_transparent(node: Node) -> void:
 				var surface_material := mesh_instance.get_active_material(surface_index)
 				if surface_material != null:
 					surface_label += " " + surface_material.resource_name.to_lower()
-				if _looks_like_camera_part(surface_label):
+				if _looks_like_camera_part(surface_label) and not ("screw" in surface_label):
 					if surface_material is StandardMaterial3D:
 						var transparent_material := (surface_material as StandardMaterial3D).duplicate() as StandardMaterial3D
 						transparent_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -179,8 +182,7 @@ func _make_camera_parts_transparent(node: Node) -> void:
 						mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						transparent_camera_parts += 1
 	for child in node.get_children():
-		_make_camera_parts_transparent(child)
-
+		_make_camera_parts_transparent(child, ancestry_label)
 
 func _normalize_model_size_and_origin() -> void:
 	var found_bounds := false
