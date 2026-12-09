@@ -292,10 +292,10 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(drone):
 		return
 
-	# Keyboard: WASD = pitch and roll. Arrow keys = height and yaw.
-	var pitch_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
+	# Keyboard: A/D = bank (roll), W/S = altitude, Up/Down = pitch, Left/Right = yaw.
+	var pitch_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
 	var roll_input := float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
-	var altitude_input := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
+	var altitude_input := float(Input.is_key_pressed(KEY_W)) - float(Input.is_key_pressed(KEY_S))
 	var yaw_input := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 
 	# Gamepad: left stick Y = height, X = yaw; right stick Y = pitch, X = roll.
@@ -441,4 +441,4 @@ func _reset_drone() -> void:
 	_update_orbit_camera()
 
 func _print_controls() -> void:
-	print("BAS: FPV camera follows the model camera_jnt bone | landing on four leg colliders | SPACE motors on/off | V external view | R reset")
+	print("BAS: A/D bank | W/S altitude | arrows pitch/yaw | FPV on model camera_jnt | SPACE motors | V external | R reset")
