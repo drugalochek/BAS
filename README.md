@@ -4,11 +4,11 @@ Godot 4 quadcopter sandbox with a rigid-body flight controller, altitude hold, a
 
 ## Add the original drone model
 
-Place the supplied animated GLB at:
+The original animated model is included in the repository root:
 
-`assets/drone_gltf.glb`
+`animated_drone.glb`
 
-The project keeps a procedural preview drone as a fallback. The imported GLB is instanced under the physics body so it follows flight movement and collisions. The script searches its hierarchy for an `AnimationPlayer` and rotor/propeller nodes. If your model uses a different forward axis, scale, or rotor naming, adjust the model root in the Inspector or tell me its hierarchy so I can map it precisely.
+The imported GLB is instanced under the in-game physics body so it follows movement and collisions. The placeholder preview has been disabled; if the original asset is missing, the project reports an error instead of showing primitive geometry. The script searches its hierarchy for an `AnimationPlayer` and rotor/propeller nodes. If your model uses a different forward axis, scale, or rotor naming, adjust the model root in the Inspector or tell me its hierarchy so I can map it precisely.
 
 ## Controls
 
@@ -16,6 +16,7 @@ The project keeps a procedural preview drone as a fallback. The imported GLB is 
 - **A / D** — roll left / right
 - **E / Q** — increase / decrease altitude target
 - **Left / Right arrows** — yaw
+- **Gamepad:** left stick — in-game movement axes; right stick horizontal — yaw; triggers — altitude target up/down
 - **F** — switch FPV camera / external camera
 - **FPV mode:** mouse movement controls aircraft yaw/pitch; cursor is captured
 - **External mode:** right mouse drag orbits; mouse wheel zooms
@@ -38,8 +39,7 @@ This is a playable prototype controller, not a calibrated real-world multirotor 
 
 ```
 BAS/
-├── assets/
-│   └── drone_gltf.glb       # add the original model here
+├── animated_drone.glb       # original animated drone model
 ├── scenes/
 │   └── main.tscn
 ├── scripts/
